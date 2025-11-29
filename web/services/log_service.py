@@ -36,14 +36,14 @@ def tail_log_stream(follow: bool = True, lines: int = 100) -> Generator[str, Non
 
         # 如果 follow=True，持续跟踪文件变化
         if follow:
-            # 记录当前文件大小
+            # 记录当前文件大小（在读取完初始行之后）
             last_size = os.path.getsize(LOG_PATH)
             
             while True:
                 try:
                     current_size = os.path.getsize(LOG_PATH)
                     
-                    # 如果文件大小发生变化，读取新增内容
+                    # 只有当文件大小真正增加时，才读取新增内容
                     if current_size > last_size:
                         with open(LOG_PATH, 'r', encoding='utf-8', errors='replace') as f:
                             # 移动到上次读取的位置
@@ -60,8 +60,17 @@ def tail_log_stream(follow: bool = True, lines: int = 100) -> Generator[str, Non
                         
                         last_size = current_size
                     elif current_size < last_size:
-                        # 文件被截断或重新创建，重新读取
-                        last_size = 0
+                        # 文件被截断或重新创建，重新读取最后 N 行
+                        with open(LOG_PATH, 'r', encoding='utf-8', errors='replace') as f:
+                            all_lines = f.readlines()
+                            start_idx = max(0, len(all_lines) - lines)
+                            for line in all_lines[start_idx:]:
+                                line = line.rstrip('\n\r')
+                                if line:
+                                    log_data = json.dumps({"type": "log", "line": line}, ensure_ascii=False)
+                                    yield f'data: {log_data}\n\n'
+                        last_size = current_size
+                    # 如果文件大小没有变化，不发送任何数据，只休眠
                     
                     # 短暂休眠，避免 CPU 占用过高
                     time.sleep(0.5)
@@ -88,4 +97,30 @@ def tail_log_stream(follow: bool = True, lines: int = 100) -> Generator[str, Non
 def get_log_path() -> str:
     """返回日志文件的绝对路径。"""
     return LOG_PATH
+
+
+def get_recent_logs(lines: int = 100) -> list:
+    """
+    获取日志文件的最后 N 行（不跟踪）。
+    用于刷新功能，返回纯数据列表，不进行流式传输。
+    :param lines: 要读取的行数（从文件末尾开始）
+    :return: 日志行列表
+    """
+    if not os.path.exists(LOG_PATH):
+        return []
+    
+    try:
+        with open(LOG_PATH, 'r', encoding='utf-8', errors='replace') as f:
+            all_lines = f.readlines()
+            # 只返回最后 N 行
+            start_idx = max(0, len(all_lines) - lines)
+            result = []
+            for line in all_lines[start_idx:]:
+                line = line.rstrip('\n\r')
+                if line:
+                    result.append(line)
+            return result
+    except Exception as e:
+        # 返回错误信息作为日志行
+        return [f"读取日志文件时发生错误: {str(e)}"]
 

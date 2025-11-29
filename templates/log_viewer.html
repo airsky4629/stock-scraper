@@ -90,6 +90,7 @@
         <button class="btn-secondary" type="button" id="resume-btn" style="display: none;">继续跟踪</button>
         <button class="btn-secondary" type="button" id="clear-log-btn">清空显示</button>
         <button class="btn-secondary" type="button" id="refresh-btn">刷新日志</button>
+        <button class="btn-secondary" type="button" id="download-btn">下载日志</button>
       </div>
     </div>
 
@@ -104,6 +105,7 @@
       var resumeBtn = document.getElementById('resume-btn');
       var clearBtn = document.getElementById('clear-log-btn');
       var refreshBtn = document.getElementById('refresh-btn');
+      var downloadBtn = document.getElementById('download-btn');
       var logContainer = document.getElementById('log-container');
       var statusDot = document.getElementById('status-dot');
       var statusText = document.getElementById('status-text');
@@ -134,6 +136,11 @@
 
       function clearLog() {
         logContainer.innerHTML = '<div class="log-placeholder">日志已清空，等待新日志...</div>';
+      }
+
+      // 检查跟踪流是否正在运行
+      function isStreamRunning() {
+        return reader !== null && !isPaused;
       }
 
       function getLogType(line) {
@@ -191,9 +198,12 @@
                   if (isFollowing) {
                     // 如果应该持续跟踪，可能是连接断开，尝试重新连接
                     setTimeout(function () {
+                      console.log('重新连接');
                       startStream(true);
                     }, 2000);
                   } else {
+                    // 非跟踪模式：读取完成后，如果之前是跟踪状态，自动恢复跟踪
+                    // 这里不隐藏按钮，因为可能只是临时读取
                     updateStatus('', '日志读取完成');
                   }
                   return;
@@ -284,11 +294,138 @@
         clearBtn.addEventListener('click', clearLog);
       }
 
-      // 刷新日志（重新加载最后100行）
+      // 刷新日志（独立的刷新服务，不影响跟踪流）
       if (refreshBtn) {
         refreshBtn.addEventListener('click', function () {
+          // 记录跟踪流是否正在运行
+          var wasStreamRunning = isStreamRunning();
+          
+          // 清空显示
           clearLog();
-          startStream(false);
+          updateStatus('running', '正在刷新日志...');
+          
+          // 使用独立的刷新接口，返回JSON格式的日志内容
+          var url = '{{ url_for("log.refresh") }}?lines=100';
+          fetch(url, {
+            method: 'GET',
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (response) {
+              if (!response.ok) {
+                throw new Error('请求失败: ' + response.status);
+              }
+              return response.json();
+            })
+            .then(function (data) {
+              if (data.success && data.logs) {
+                // 显示刷新获取的日志
+                data.logs.forEach(function (logLine) {
+                  addLogLine(logLine, getLogType(logLine));
+                });
+                
+                // 如果跟踪流之前正在运行，恢复跟踪状态显示
+                if (wasStreamRunning) {
+                  updateStatus('running', '正在跟踪日志...');
+                } else {
+                  updateStatus('success', '日志刷新完成（' + data.count + ' 行）');
+                  // 如果跟踪流没有运行，自动启动跟踪
+                  if (isFollowing) {
+                    setTimeout(function() {
+                      startStream(true);
+                    }, 500);
+                  }
+                }
+              } else {
+                throw new Error('刷新失败: 无效的响应数据');
+              }
+            })
+            .catch(function (err) {
+              addLogLine('刷新失败: ' + err.message, 'error');
+              // 如果跟踪流之前正在运行，恢复跟踪状态显示
+              if (wasStreamRunning) {
+                updateStatus('running', '正在跟踪日志...');
+              } else {
+                updateStatus('error', '刷新失败');
+              }
+            });
+          
+          // 刷新操作不影响跟踪流，跟踪流继续独立运行
+        });
+      }
+
+      // 下载日志文件
+      if (downloadBtn) {
+        downloadBtn.addEventListener('click', function () {
+          // 创建下载链接
+          var url = '{{ url_for("log.download") }}';
+          
+          // 显示下载状态
+          var originalText = downloadBtn.textContent;
+          downloadBtn.textContent = '下载中...';
+          downloadBtn.disabled = true;
+          
+          // 使用 fetch 下载文件
+          fetch(url, {
+            method: 'GET',
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (response) {
+              if (!response.ok) {
+                // 如果是 JSON 错误响应
+                var contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                  return response.json().then(function (data) {
+                    throw new Error(data.error || '下载失败');
+                  });
+                }
+                throw new Error('下载失败: ' + response.status);
+              }
+              
+              // 从响应头获取文件名
+              var contentDisposition = response.headers.get('content-disposition');
+              var filename = 'scraper.log';
+              if (contentDisposition) {
+                var filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+                if (filenameMatch && filenameMatch[1]) {
+                  filename = filenameMatch[1].replace(/['"]/g, '');
+                  // 处理 UTF-8 编码的文件名
+                  if (filename.startsWith('UTF-8\'\'')) {
+                    filename = decodeURIComponent(filename.substring(7));
+                  }
+                }
+              }
+              
+              return response.blob().then(function (blob) {
+                // 创建下载链接
+                var downloadUrl = window.URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(downloadUrl);
+                
+                // 恢复按钮状态
+                downloadBtn.textContent = originalText;
+                downloadBtn.disabled = false;
+                
+                // 显示成功消息
+                addLogLine('日志文件下载成功', 'success');
+              });
+            })
+            .catch(function (err) {
+              // 恢复按钮状态
+              downloadBtn.textContent = originalText;
+              downloadBtn.disabled = false;
+              
+              // 显示错误消息
+              addLogLine('下载失败: ' + err.message, 'error');
+            });
         });
       }
 
