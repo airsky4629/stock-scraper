@@ -1,0 +1,45 @@
+{
+  "api": {
+    "endpoint": "https://sp0.baidu.com/5LMDcjW6BwF3otqbppnN2DJv/finance.pae.baidu.com/vapi/v1/pcAsync",
+    "default_params": {
+      "resource_id": "5353",
+      "group": "quotation_minute_us",
+      "all": "1",
+      "pointType": "string",
+      "dsp": "pc",
+      "requestType": "async",
+      "provideName": "百度股市通",
+      "vfeed": "1",
+      "newFormat": "1"
+    }
+  },
+  "dingtalk_webhooks": [
+    "https://oapi.dingtalk.com/robot/send?access_token=64229e68a49143204eb58072e99d32bcffae834864798b6aa3d6a962b002a639"
+  ],
+  "stocks": [
+    {
+      "ticker": "BABA",
+      "name": "阿里巴巴",
+      "threshold": {
+        "above": [160, 170,180,190,200],
+        "below": [130, 140]
+      }
+    },
+    {
+      "ticker": "NIO",
+      "name": "蔚来",
+      "threshold": {
+        "above": [8, 9,10],
+        "below": [4, 5]
+      }
+    },
+    {
+      "ticker": "LI",
+      "name": "理想",
+      "threshold": {
+        "above": [25, 30],
+        "below": [17, 18]
+      }
+    }
+  ]
+}

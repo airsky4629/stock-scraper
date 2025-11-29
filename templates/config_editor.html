@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <!-- 让页面在移动端按设备宽度自适应 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>股票监控配置编辑器</title>
+  <!-- CodeMirror 样式（JSON 高亮，深色主题） -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #0f172a; color: #e5e7eb; }
+    header { border-bottom: 1px solid #1f2937; background: #020617; }
+    .nav { max-width: 960px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .nav-title { font-size: 18px; font-weight: 600; color: #f9fafb; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: #9ca3af; text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
+    .nav-links a:hover { color: #e5e7eb; border-bottom-color: #3b82f6; }
+    .nav-links a.primary { color: #bfdbfe; border-bottom-color: #3b82f6; }
+
+    .container { max-width: 960px; margin: 16px auto 24px; background: #020617; padding: 16px 16px 20px; border-radius: 8px; box-shadow: 0 20px 45px rgba(15,23,42,0.8); border: 1px solid #1f2937; }
+    h1 { margin-top: 0; font-size: 20px; color: #f9fafb; }
+    textarea { width: 100%; box-sizing: border-box; font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 13px; padding: 10px; border-radius: 6px; border: 1px solid #374151; resize: vertical; min-height: 260px; background: #020617; color: #e5e7eb; }
+    textarea:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56,189,248,0.3); }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .mode-switch { display: inline-flex; border-radius: 999px; background: #020617; border: 1px solid #1f2937; overflow: hidden; }
+    .mode-btn { padding: 4px 10px; font-size: 12px; border: none; background: transparent; color: #9ca3af; cursor: pointer; }
+    .mode-btn.active { background: #111827; color: #e5e7eb; }
+    .tips { font-size: 13px; color: #9ca3af; line-height: 1.5; }
+    .btn-primary { background: #2563eb; border: none; color: #e5e7eb; padding: 8px 20px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .message { margin-bottom: 12px; padding: 8px 12px; border-radius: 4px; font-size: 13px; }
+    .message-success { background: rgba(22,163,74,0.15); border: 1px solid #16a34a; color: #bbf7d0; }
+    .message-error { background: rgba(220,38,38,0.15); border: 1px solid #ef4444; color: #fecaca; white-space: pre-wrap; }
+    code { background: #111827; padding: 2px 4px; border-radius: 3px; }
+    .cm-editor-wrapper { border-radius: 6px; border: 1px solid #374151; }
+    .cm-editor-wrapper .CodeMirror { height: auto; min-height: 360px; }
+    .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .btn-secondary { background: #111827; border: none; color: #e5e7eb; padding: 6px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .btn-secondary:hover { background: #1f2937; }
+    .btn-secondary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .hidden-format { display: none !important; }
+
+    /* 表单视图样式 */
+    #stocks-form-view { margin-top: 12px; display: none; }
+    .stocks-help { font-size: 12px; color: #9ca3af; margin-bottom: 8px; }
+    .stock-card { border-radius: 8px; border: 1px solid #1f2937; padding: 10px 12px; background: #020617; margin-bottom: 10px; }
+    .stock-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; cursor: pointer; }
+    .stock-card-title { font-size: 13px; color: #e5e7eb; }
+    .card-subtitle { font-size: 11px; color: #6b7280; }
+    .stock-card-body { display: none; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 16px; }
+    .field-label { font-size: 12px; color: #9ca3af; margin-bottom: 2px; }
+    .field-input { width: 100%; box-sizing: border-box; border-radius: 4px; border: 1px solid #374151; background: #020617; color: #e5e7eb; padding: 6px 8px; font-size: 12px; }
+    .field-input:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56,189,248,0.3); }
+    .stock-actions { display: none; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+    .btn-danger { background: rgba(248,113,113,0.15); border: 1px solid #f87171; color: #fecaca; padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; }
+    .btn-danger:hover { background: rgba(248,113,113,0.25); }
+    .btn-ghost { background: transparent; border: 1px dashed #4b5563; color: #9ca3af; padding: 6px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; margin-top: 6px; }
+    .btn-ghost:hover { border-style: solid; color: #e5e7eb; }
+    .multi-field { display: flex; flex-direction: column; gap: 6px; }
+    .multi-inputs { display: flex; flex-direction: column; gap: 6px; }
+    .multi-input-row { display: flex; gap: 8px; align-items: center; }
+    .btn-chip { background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.4); color: #93c5fd; padding: 4px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; align-self: flex-start; }
+    .btn-chip:hover { background: rgba(59,130,246,0.2); color: #bfdbfe; }
+    .btn-mini { background: transparent; border: 1px solid rgba(148,163,184,0.4); color: #94a3b8; width: 28px; height: 28px; border-radius: 6px; font-size: 16px; line-height: 1; cursor: pointer; }
+    .btn-mini:hover { border-color: #e5e7eb; color: #f8fafc; }
+
+    /* 手风琴展开态样式：仅当前激活的股票卡片展开 */
+    .stock-card.active { border-color: #2563eb; box-shadow: 0 0 0 1px rgba(37,99,235,0.6); }
+    .stock-card.active .stock-card-body { display: grid; }
+    .stock-card.active .stock-actions { display: flex; }
+
+    /* 小屏（手机）布局优化 */
+    @media (max-width: 640px) {
+      .nav { padding: 8px 10px; flex-direction: column; align-items: flex-start; }
+      .nav-title { font-size: 16px; margin-bottom: 4px; }
+      .nav-links { width: 100%; justify-content: flex-start; overflow-x: auto; }
+
+      .container { margin: 10px auto 16px; padding: 12px 10px 16px; border-radius: 0; box-shadow: none; border-left: none; border-right: none; }
+      h1 { font-size: 18px; }
+
+      .toolbar { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .toolbar-right { width: 100%; justify-content: flex-start; gap: 6px; }
+      .toolbar-right .mode-switch { order: -1; margin-bottom: 4px; }
+      .mode-switch { transform: scale(0.95); transform-origin: left center; }
+
+      .btn-primary, .btn-secondary { padding: 6px 12px; font-size: 12px; }
+
+      .stock-card { padding: 8px 10px; }
+      .stock-card-body { grid-template-columns: 1fr; }
+      .stock-card-header { padding-right: 8px; }
+
+      textarea { font-size: 12px; min-height: 220px; }
+      .cm-editor-wrapper .CodeMirror { min-height: 220px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="nav-title">股票监控控制台</div>
+      <nav class="nav-links">
+        <a href="{{ url_for('main.home') }}">首页</a>
+        <a href="{{ url_for('config.index') }}" class="primary">配置管理</a>
+        <a href="{{ url_for('cron.index') }}">定时任务</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container">
+    <h1>股票监控配置编辑器（config.json）</h1>
+
+    {% if message %}
+      <div class="message {{ 'message-success' if success else 'message-error' }}">{{ message }}</div>
+    {% endif %}
+
+    <div class="tips">
+      <div>・直接编辑下方 <code>config.json</code> 的 JSON 内容，保存后会立刻生效。</div>
+      <div>・主要字段说明：</div>
+      <div>　- <code>dingtalk_webhooks</code>：钉钉机器人 webhook 列表(必填),机器人采用自定义关键字安全策略,关键字(股票)</div>
+      <div>　- <code>stocks</code>：需要监控的股票数组，每个包含 <code>ticker</code> / <code>name</code> / <code>threshold</code></div>
+      <div>　- <code>threshold.above</code> / <code>threshold.below</code>：价格阈值数组，例如 [160, 170]</div>
+    </div>
+
+    <!-- Blueprint 名为 'config'，端点为 'index'，因此这里需要使用 'config.index' -->
+    <form method="post" action="{{ url_for('config.index') }}" id="config-form">
+      <div class="toolbar">
+        <span style="font-size:13px;color:#6b7280;">当前文件：{{ config_path }}</span>
+        <div class="toolbar-right">
+          <div class="mode-switch">
+            <button type="button" class="mode-btn active" id="mode-json-btn">JSON 模式</button>
+            <button type="button" class="mode-btn" id="mode-form-btn">表单模式</button>
+          </div>
+          <button class="btn-secondary" type="button" id="refresh-config-btn">刷新</button>
+          <button class="btn-secondary" type="button" id="format-json-btn">格式化</button>
+          <button class="btn-primary" type="submit">保存配置</button>
+        </div>
+      </div>
+
+      <!-- JSON 编辑模式：CodeMirror 容器 -->
+      <textarea id="config-editor" name="config_json">{{ config_json }}</textarea>
+
+      <!-- 表单编辑模式：仅在前端将 webhooks / stocks 列表可视化编辑，最终仍回写到 JSON -->
+      <div id="stocks-form-view">
+        <div class="stocks-help">
+          通过表单方式管理钉钉机器人和 <code>stocks</code> 列表，完成后点击右上角「保存配置」，会自动回写到 JSON。
+        </div>
+        <div style="margin-bottom: 10px;">
+          <div class="field-label">钉钉机器人 Webhooks（必填，可配置多个）</div>
+          <div id="webhook-list" class="multi-inputs"></div>
+          <button type="button" class="btn-ghost" id="add-webhook-btn">+ 添加 Webhook</button>
+        </div>
+        <div id="stocks-list"></div>
+        <button type="button" class="btn-ghost" id="add-stock-btn">+ 添加股票</button>
+      </div>
+    </form>
+  </div>
+</body>
+
+<!-- CodeMirror 及其 JSON 模式脚本 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script>
+  (function () {
+    var textarea = document.getElementById('config-editor');
+    if (!textarea) return;
+
+    var editor = CodeMirror.fromTextArea(textarea, {
+      mode: { name: "javascript", json: true },
+      lineNumbers: true,
+      theme: "dracula",
+      lineWrapping: true,
+      tabSize: 2,
+      indentUnit: 2,
+      viewportMargin: Infinity
+    });
+
+    var editorWrapper = editor.getWrapperElement();
+    editorWrapper.classList.add('cm-editor-wrapper');
+
+    var formView = document.getElementById('stocks-form-view');
+    var stocksList = document.getElementById('stocks-list');
+    var addStockBtn = document.getElementById('add-stock-btn');
+    var webhookList = document.getElementById('webhook-list');
+    var addWebhookBtn = document.getElementById('add-webhook-btn');
+    var modeJsonBtn = document.getElementById('mode-json-btn');
+    var modeFormBtn = document.getElementById('mode-form-btn');
+    var refreshBtn = document.getElementById('refresh-config-btn');
+    var formatBtn = document.getElementById('format-json-btn');
+    var currentMode = 'json';
+    var activeCard = null;
+
+    function parseConfigFromEditor() {
+      var value = editor.getValue();
+      if (!value.trim()) return {};
+      return JSON.parse(value);
+    }
+
+    function thresholdValuesToArray(nodeList) {
+      return Array.from(nodeList)
+        .map(function (input) {
+          var raw = input.value.trim();
+          if (!raw) return null;
+          var num = Number(raw);
+          return isNaN(num) ? raw : num;
+        })
+        .filter(function (v) { return v !== null; });
+    }
+
+    function buildWebhooksFromForm() {
+      if (!webhookList) return [];
+      var inputs = webhookList.querySelectorAll('.webhook-input');
+      var hooks = [];
+      inputs.forEach(function (input) {
+        var v = (input.value || '').trim();
+        if (v) hooks.push(v);
+      });
+      return hooks;
+    }
+
+    function buildStocksFromForm() {
+      var cards = stocksList.querySelectorAll('.stock-card');
+      var stocks = [];
+      cards.forEach(function (card) {
+        var ticker = card.querySelector('.field-ticker').value.trim();
+        var name = card.querySelector('.field-name').value.trim();
+        var aboveInputs = card.querySelectorAll('.threshold-input[data-threshold="above"]');
+        var belowInputs = card.querySelectorAll('.threshold-input[data-threshold="below"]');
+        var aboveValues = thresholdValuesToArray(aboveInputs);
+        var belowValues = thresholdValuesToArray(belowInputs);
+
+        if (!ticker && !name && !aboveValues.length && !belowValues.length) {
+          return;
+        }
+
+        stocks.push({
+          ticker: ticker,
+          name: name,
+          threshold: {
+            above: aboveValues,
+            below: belowValues
+          }
+        });
+      });
+      return stocks;
+    }
+
+    function appendThresholdRow(container, type, value) {
+      if (!container) return;
+      var row = document.createElement('div');
+      row.className = 'multi-input-row';
+
+      var input = document.createElement('input');
+      input.className = 'field-input threshold-input';
+      input.dataset.threshold = type;
+      input.type = 'number';
+      input.step = 'any';
+      input.value = value !== undefined && value !== null ? value : '';
+
+      var removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn-mini btn-remove-threshold';
+      removeBtn.textContent = '×';
+      removeBtn.title = '删除阈值';
+      removeBtn.addEventListener('click', function () {
+        row.remove();
+      });
+
+      row.appendChild(input);
+      row.appendChild(removeBtn);
+      container.appendChild(row);
+    }
+
+    function ensureThresholdRows(container, type, values) {
+      var list = (Array.isArray(values) && values.length) ? values : [''];
+      list.forEach(function (val) {
+        appendThresholdRow(container, type, val);
+      });
+    }
+
+    function appendWebhookRow(value) {
+      if (!webhookList) return;
+      var row = document.createElement('div');
+      row.className = 'multi-input-row';
+
+      var input = document.createElement('input');
+      input.className = 'field-input webhook-input';
+      input.type = 'url';
+      input.placeholder = 'https://oapi.dingtalk.com/robot/send?...';
+      input.value = value || '';
+
+      var removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn-mini btn-remove-webhook';
+      removeBtn.textContent = '×';
+      removeBtn.title = '删除 Webhook';
+      removeBtn.addEventListener('click', function () {
+        row.remove();
+      });
+
+      row.appendChild(input);
+      row.appendChild(removeBtn);
+      webhookList.appendChild(row);
+    }
+
+    function renderWebhooksForm(webhooks) {
+      if (!webhookList) return;
+      webhookList.innerHTML = '';
+      var list = Array.isArray(webhooks) && webhooks.length ? webhooks : [''];
+      list.forEach(function (hook) {
+        appendWebhookRow(hook);
+      });
+    }
+
+    function setActiveCard(card) {
+      if (activeCard && activeCard !== card) {
+        activeCard.classList.remove('active');
+      }
+      activeCard = card;
+      if (activeCard) {
+        activeCard.classList.add('active');
+      }
+    }
+
+    function renderStocksForm(stocks, activeIndex) {
+      stocksList.innerHTML = '';
+      if (!Array.isArray(stocks) || !stocks.length) {
+        stocks = [{ ticker: '', name: '', threshold: { above: [], below: [] } }];
+      }
+      var cards = [];
+      stocks.forEach(function (stock, index) {
+        var card = document.createElement('div');
+        card.className = 'stock-card';
+        card.innerHTML = `
+          <div class="stock-card-header">
+            <div class="stock-card-title">${stock.ticker || ''}</div>
+            <div class="card-subtitle">${stock.name || ''}</div>
+          </div>
+          <div class="stock-card-body">
+            <div>
+              <div class="field-label">代码 (ticker)</div>
+              <input class="field-input field-ticker" />
+            </div>
+            <div>
+              <div class="field-label">名称 (name)</div>
+              <input class="field-input field-name" />
+            </div>
+            <div>
+              <div class="field-label">高于阈值 (above)</div>
+              <div class="multi-field" data-field="above">
+                <div class="multi-inputs" data-threshold="above"></div>
+                <button type="button" class="btn-chip btn-add-threshold" data-threshold="above">+ 添加阈值</button>
+              </div>
+            </div>
+            <div>
+              <div class="field-label">低于阈值 (below)</div>
+              <div class="multi-field" data-field="below">
+                <div class="multi-inputs" data-threshold="below"></div>
+                <button type="button" class="btn-chip btn-add-threshold" data-threshold="below">+ 添加阈值</button>
+              </div>
+            </div>
+          </div>
+          <div class="stock-actions">
+            <button type="button" class="btn-danger btn-delete-stock">删除</button>
+          </div>
+        `;
+
+        card.querySelector('.field-ticker').value = stock.ticker || '';
+        card.querySelector('.field-name').value = stock.name || '';
+
+        var threshold = stock.threshold || {};
+        ensureThresholdRows(
+          card.querySelector('.multi-inputs[data-threshold="above"]'),
+          'above',
+          Array.isArray(threshold.above) ? threshold.above : []
+        );
+        ensureThresholdRows(
+          card.querySelector('.multi-inputs[data-threshold="below"]'),
+          'below',
+          Array.isArray(threshold.below) ? threshold.below : []
+        );
+
+        card.querySelector('.btn-delete-stock').addEventListener('click', function () {
+          card.remove();
+        });
+
+        card.querySelectorAll('.btn-add-threshold').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var type = btn.dataset.threshold;
+            var container = card.querySelector('.multi-inputs[data-threshold="' + type + '"]');
+            appendThresholdRow(container, type, '');
+          });
+        });
+
+        var header = card.querySelector('.stock-card-header');
+        if (header) {
+          header.addEventListener('click', function () {
+            setActiveCard(card);
+          });
+        }
+
+        stocksList.appendChild(card);
+        cards.push(card);
+      });
+
+      if (cards.length) {
+        var idx = typeof activeIndex === 'number' ? activeIndex : 0;
+        if (idx < 0) idx = 0;
+        if (idx >= cards.length) idx = cards.length - 1;
+        setActiveCard(cards[idx]);
+      }
+    }
+
+    function enterFormMode() {
+      if (currentMode === 'form') return;
+      try {
+        var config = parseConfigFromEditor();
+        var stocks = Array.isArray(config.stocks) ? config.stocks : [];
+        renderWebhooksForm(config.dingtalk_webhooks || []);
+        renderStocksForm(stocks, 0);
+        editorWrapper.style.display = 'none';
+        formView.style.display = 'block';
+        modeJsonBtn.classList.remove('active');
+        modeFormBtn.classList.add('active');
+        if (formatBtn) formatBtn.classList.add('hidden-format');
+        currentMode = 'form';
+      } catch (e) {
+        alert('无法进入表单模式：当前 JSON 无效或解析失败。\\n' + e);
+      }
+    }
+
+    function enterJsonMode() {
+      if (currentMode === 'json') return;
+      try {
+        var config = parseConfigFromEditor();
+        config.stocks = buildStocksFromForm();
+        editor.setValue(JSON.stringify(config, null, 2));
+        editorWrapper.style.display = 'block';
+        formView.style.display = 'none';
+        modeFormBtn.classList.remove('active');
+        modeJsonBtn.classList.add('active');
+        if (formatBtn) formatBtn.classList.remove('hidden-format');
+        currentMode = 'json';
+      } catch (e) {
+        alert('从表单同步回 JSON 时出错：\\n' + e);
+      }
+    }
+
+    function updateMessageFromDoc(doc) {
+      var newMsg = doc.querySelector('.message');
+      var curMsg = document.querySelector('.message');
+      if (newMsg) {
+        if (curMsg) {
+          curMsg.parentNode.replaceChild(newMsg, curMsg);
+        } else {
+          var container = document.querySelector('.container');
+          if (container) {
+            var h1 = container.querySelector('h1');
+            if (h1 && h1.nextSibling) {
+              container.insertBefore(newMsg, h1.nextSibling);
+            } else if (h1) {
+              container.appendChild(newMsg);
+            }
+          }
+        }
+      } else if (curMsg) {
+        curMsg.parentNode.removeChild(curMsg);
+      }
+    }
+
+    function updateEditorFromDoc(doc) {
+      var newTextarea = doc.querySelector('#config-editor');
+      if (!newTextarea) return;
+      var newValue = newTextarea.value || newTextarea.textContent || '';
+      editor.setValue(newValue);
+      if (currentMode === 'form') {
+        try {
+          var cfg = parseConfigFromEditor();
+          var stocks = Array.isArray(cfg.stocks) ? cfg.stocks : [];
+          renderWebhooksForm(cfg.dingtalk_webhooks || []);
+          renderStocksForm(stocks, 0);
+        } catch (e) {
+          console.warn('刷新表单视图失败：', e);
+        }
+      }
+    }
+
+    function applyResponseHTML(html) {
+      var parser = new DOMParser();
+      var doc = parser.parseFromString(html, 'text/html');
+      updateMessageFromDoc(doc);
+      updateEditorFromDoc(doc);
+    }
+
+    if (modeFormBtn && modeJsonBtn) {
+      modeFormBtn.addEventListener('click', enterFormMode);
+      modeJsonBtn.addEventListener('click', enterJsonMode);
+    }
+
+    if (addStockBtn) {
+      addStockBtn.addEventListener('click', function () {
+        var stocks = buildStocksFromForm();
+        stocks.push({ ticker: '', name: '', threshold: { above: [], below: [] } });
+        renderStocksForm(stocks, stocks.length - 1);
+      });
+    }
+
+    if (addWebhookBtn) {
+      addWebhookBtn.addEventListener('click', function () {
+        var hooks = buildWebhooksFromForm();
+        hooks.push('');
+        renderWebhooksForm(hooks);
+      });
+    }
+
+    var form = document.getElementById('config-form');
+    if (form) {
+      form.addEventListener('submit', function (evt) {
+        evt.preventDefault();
+
+        if (currentMode === 'form') {
+          try {
+            var cfg = parseConfigFromEditor();
+            cfg.stocks = buildStocksFromForm();
+            cfg.dingtalk_webhooks = buildWebhooksFromForm();
+            editor.setValue(JSON.stringify(cfg, null, 2));
+          } catch (e) {
+            alert('提交前同步表单到 JSON 失败：\\n' + e);
+            return;
+          }
+        }
+
+        editor.save();
+        var formData = new FormData(form);
+
+        fetch(form.action, {
+          method: form.method || 'POST',
+          body: formData,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+          .then(function (resp) { return resp.text(); })
+          .then(function (html) { applyResponseHTML(html); })
+          .catch(function (err) {
+            alert('保存请求失败：\\n' + err);
+          });
+      });
+    }
+
+    if (refreshBtn && form) {
+      refreshBtn.addEventListener('click', function () {
+        var originalText = refreshBtn.textContent;
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = '刷新中...';
+
+        fetch(form.action, {
+          method: 'GET',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          cache: 'no-store'
+        })
+          .then(function (resp) { return resp.text(); })
+          .then(function (html) { applyResponseHTML(html); })
+          .catch(function (err) {
+            alert('刷新失败：\\n' + err);
+          })
+          .finally(function () {
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = originalText;
+          });
+      });
+    }
+
+    if (formatBtn) {
+      formatBtn.addEventListener('click', function () {
+        try {
+          var value = editor.getValue();
+          if (!value.trim()) return;
+          var parsed = JSON.parse(value);
+          editor.setValue(JSON.stringify(parsed, null, 2));
+        } catch (e) {
+          alert("当前内容不是合法的 JSON，无法格式化：\\n" + e);
+        }
+      });
+    }
+
+    try {
+      enterFormMode();
+    } catch (e) {
+      console.warn('初始进入表单模式失败，将保持 JSON 模式：', e);
+    }
+  })();
+</script>
+</html>
