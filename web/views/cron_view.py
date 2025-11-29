@@ -46,12 +46,13 @@ def index():
         # 如果是 JSON 请求，返回 JSON 响应
         if request.is_json:
             if ok:
-                cron_text = get_crontab_text()
+                cron_text, source = get_crontab_text()
                 tasks = parse_crontab(cron_text)
                 return jsonify({
                     "success": True,
                     "message": message,
-                    "tasks": tasks
+                    "tasks": tasks,
+                    "source": source
                 })
             else:
                 return jsonify({
@@ -59,12 +60,13 @@ def index():
                     "message": message
                 }), 400
 
-    cron_text = get_crontab_text()
+    cron_text, source = get_crontab_text()
     tasks = parse_crontab(cron_text)
     return render_template(
         "cron_editor.html",
         cron_text=cron_text,
         tasks=tasks,
+        source=source,
         message=message,
         success=success,
     )

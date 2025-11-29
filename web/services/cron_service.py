@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import getpass
 from typing import Tuple, List, Dict, Optional
 
 # 项目根目录：.../stock-scraper
@@ -8,10 +9,11 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 CRON_FILE_PATH = os.path.join(ROOT_DIR, "config", "docker_crontab")
 
 
-def get_crontab_text() -> str:
+def get_crontab_text() -> Tuple[str, str]:
     """
-    获取当前用户的 crontab 配置文本。
+    获取当前用户的 crontab 配置文本和来源信息。
     优先调用 `crontab -l`，失败时回退读取项目内的 docker_crontab 文件。
+    :return: (配置文本, 来源描述)
     """
     # 优先尝试系统 crontab
     try:
@@ -23,23 +25,30 @@ def get_crontab_text() -> str:
         )
         # 当用户没有 crontab 时，crontab -l 会返回非 0，并输出提示，视为无配置
         if result.returncode == 0 and result.stdout.strip():
-            return result.stdout
-    except Exception:
+            # 获取当前用户名
+            try:
+                username = getpass.getuser()
+            except:
+                username = "当前用户"
+            return result.stdout, f"系统 crontab (用户: {username}, 命令: crontab -l)"
+    except Exception as e:
         # 忽略异常，回退到本地文件
         pass
 
     # 回退：读取项目内的 config/docker_crontab 文件
     if os.path.exists(CRON_FILE_PATH):
         with open(CRON_FILE_PATH, "r", encoding="utf-8") as f:
-            return f.read()
+            content = f.read()
+            return content, f"配置文件 ({CRON_FILE_PATH})"
 
     # 如果都不存在，返回一个示例模板，方便用户编辑
-    return (
+    template = (
         "# 示例：每天早上 8 点、12 点 30 分、晚上 22 点 30 分运行爬虫\n"
         "# 0 8 * * * cd /home/appuser/app && /usr/bin/python3 /home/appuser/app/scraper.py >> /home/appuser/app/scraper.log 2>&1\n"
         "# 30 12 * * * cd /home/appuser/app && /usr/bin/python3 /home/appuser/app/scraper.py >> /home/appuser/app/scraper.log 2>&1\n"
         "# 30 22 * * * cd /home/appuser/app && /usr/bin/python3 /home/appuser/app/scraper.py >> /home/appuser/app/scraper.log 2>&1\n"
     )
+    return template, "默认模板（系统 crontab 和配置文件均不存在）"
 
 
 def set_crontab_text(text: str) -> Tuple[bool, str]:

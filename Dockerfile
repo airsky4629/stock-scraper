@@ -41,7 +41,7 @@ COPY --chown=appuser:appuser . .
 USER root
 COPY ./config/docker_crontab /home/appuser/app/mycron
 # 使用 root 用户为 appuser 安装 crontab
-RUN crontab -u root /home/appuser/app/mycron
+RUN crontab -u appuser /home/appuser/app/mycron
 
 # 拷贝入口脚本并赋予可执行权限
 COPY ./entrypoint.sh /home/appuser/app/entrypoint.sh

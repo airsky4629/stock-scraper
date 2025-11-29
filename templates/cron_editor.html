@@ -87,7 +87,13 @@
       <div class="message {{ 'message-success' if success else 'message-error' }}">{{ message }}</div>
     {% endif %}
 
-    <p>当前页面直接编辑 <code>appuser</code> 用户的 crontab 配置，保存后会立即生效（等价于在容器内执行 <code>crontab -e</code>）。</p>
+    <p>当前页面直接编辑 crontab 配置，保存后会立即生效（等价于在容器内执行 <code>crontab -e</code>）。</p>
+    
+    {% if source %}
+    <div data-source-info style="margin-bottom: 12px; padding: 8px 12px; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); border-radius: 4px; font-size: 12px; color: #93c5fd;">
+      <strong>配置来源：</strong>{{ source }}
+    </div>
+    {% endif %}
 
     <form method="post" action="{{ url_for('cron.index') }}" id="cron-form">
       <div class="toolbar">
@@ -441,6 +447,14 @@
                   }
                 }
 
+                // 如果成功，更新来源信息
+                if (result.success && result.source) {
+                  var sourceDiv = document.querySelector('[data-source-info]');
+                  if (sourceDiv) {
+                    sourceDiv.innerHTML = '<strong>配置来源：</strong>' + result.source;
+                  }
+                }
+
                 // 如果成功，重新加载任务数据
                 if (result.success && result.tasks) {
                   tasksData = result.tasks;
@@ -462,6 +476,14 @@
                     .then(function (html) {
                       var parser = new DOMParser();
                       var doc = parser.parseFromString(html, 'text/html');
+                      
+                      // 更新来源信息
+                      var newSourceDiv = doc.querySelector('[data-source-info]');
+                      var sourceDiv = document.querySelector('[data-source-info]');
+                      if (newSourceDiv && sourceDiv) {
+                        sourceDiv.innerHTML = newSourceDiv.innerHTML;
+                      }
+                      
                       var newTextarea = doc.querySelector('#cron-textarea');
                       if (newTextarea) {
                         cronTextarea.value = newTextarea.value || newTextarea.textContent || '';
