@@ -60,6 +60,7 @@
           <a href="{{ url_for('main.home') }}" class="primary">首页</a>
           <a href="{{ url_for('config.index') }}">配置管理</a>
           <a href="{{ url_for('cron.index') }}">定时任务</a>
+          <a href="{{ url_for('scraper.test') }}">爬虫测试</a>
         </nav>
       </div>
     </header>
@@ -89,6 +90,17 @@
             </div>
             <a href="{{ url_for('cron.index') }}">
               管理定时任务
+              <span class="arrow">→</span>
+            </a>
+          </div>
+
+          <div class="card">
+            <div class="card-title">爬虫测试</div>
+            <div class="card-desc">
+              手动触发一次爬虫执行，实时查看日志输出，用于测试配置是否正确、网络是否正常。
+            </div>
+            <a href="{{ url_for('scraper.test') }}">
+              打开测试页面
               <span class="arrow">→</span>
             </a>
           </div>

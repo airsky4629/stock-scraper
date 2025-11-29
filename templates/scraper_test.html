@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>爬虫测试 - 股票监控控制台</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #0f172a; color: #e5e7eb; }
+    header { border-bottom: 1px solid #1f2937; background: #020617; }
+    .nav { max-width: 960px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .nav-title { font-size: 18px; font-weight: 600; color: #f9fafb; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: #9ca3af; text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
+    .nav-links a:hover { color: #e5e7eb; border-bottom-color: #3b82f6; }
+    .nav-links a.primary { color: #bfdbfe; border-bottom-color: #3b82f6; }
+
+    .container { max-width: 960px; margin: 16px auto 24px; background: #020617; padding: 16px 16px 20px; border-radius: 8px; box-shadow: 0 20px 45px rgba(15,23,42,0.8); border: 1px solid #1f2937; }
+    h1 { margin-top: 0; font-size: 20px; color: #f9fafb; }
+    p { margin: 4px 0; color: #9ca3af; font-size: 13px; }
+
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .btn-primary { background: #2563eb; border: none; color: #e5e7eb; padding: 8px 20px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary { background: #111827; border: none; color: #e5e7eb; padding: 6px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .btn-secondary:hover { background: #1f2937; }
+
+    .log-container { background: #020617; border: 1px solid #374151; border-radius: 6px; padding: 12px; min-height: 300px; max-height: 600px; overflow-y: auto; font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 12px; line-height: 1.6; }
+    .log-line { margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
+    .log-line.info { color: #9ca3af; }
+    .log-line.success { color: #bbf7d0; }
+    .log-line.error { color: #fecaca; }
+    .log-line.warning { color: #fde68a; }
+    .log-placeholder { color: #6b7280; font-style: italic; text-align: center; padding: 40px 0; }
+
+    .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+    .status-dot.running { background: #3b82f6; animation: pulse 1.5s ease-in-out infinite; }
+    .status-dot.success { background: #16a34a; }
+    .status-dot.error { background: #ef4444; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    @media (max-width: 640px) {
+      .nav { padding: 8px 10px; flex-direction: column; align-items: flex-start; }
+      .nav-title { font-size: 16px; margin-bottom: 4px; }
+      .nav-links { width: 100%; justify-content: flex-start; overflow-x: auto; }
+      .container { margin: 10px auto 16px; padding: 12px 10px 16px; border-radius: 0; box-shadow: none; border-left: none; border-right: none; }
+      h1 { font-size: 18px; }
+      .log-container { font-size: 11px; min-height: 200px; max-height: 400px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="nav-title">股票监控控制台</div>
+      <nav class="nav-links">
+        <a href="{{ url_for('main.home') }}">首页</a>
+        <a href="{{ url_for('config.index') }}">配置管理</a>
+        <a href="{{ url_for('cron.index') }}">定时任务</a>
+        <a href="{{ url_for('scraper.test') }}" class="primary">爬虫测试</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container">
+    <h1>爬虫测试</h1>
+    <p>点击下方按钮手动触发一次爬虫执行，查看实时日志输出。</p>
+
+    <div class="toolbar">
+      <div class="status">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">就绪</span>
+      </div>
+      <div>
+        <button class="btn-secondary" type="button" id="clear-log-btn">清空日志</button>
+        <button class="btn-primary" type="button" id="run-scraper-btn">执行爬虫</button>
+      </div>
+    </div>
+
+    <div class="log-container" id="log-container">
+      <div class="log-placeholder">点击「执行爬虫」按钮开始测试...</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var runBtn = document.getElementById('run-scraper-btn');
+      var clearBtn = document.getElementById('clear-log-btn');
+      var logContainer = document.getElementById('log-container');
+      var statusDot = document.getElementById('status-dot');
+      var statusText = document.getElementById('status-text');
+
+      function addLogLine(text, type) {
+        // 移除占位符
+        var placeholder = logContainer.querySelector('.log-placeholder');
+        if (placeholder) {
+          placeholder.remove();
+        }
+
+        var line = document.createElement('div');
+        line.className = 'log-line ' + (type || 'info');
+        line.textContent = text;
+        logContainer.appendChild(line);
+        // 自动滚动到底部
+        logContainer.scrollTop = logContainer.scrollHeight;
+      }
+
+      function updateStatus(status, text) {
+        statusDot.className = 'status-dot ' + status;
+        statusText.textContent = text || '就绪';
+      }
+
+      function clearLog() {
+        logContainer.innerHTML = '<div class="log-placeholder">点击「执行爬虫」按钮开始测试...</div>';
+      }
+
+      if (runBtn) {
+        runBtn.addEventListener('click', function () {
+          if (runBtn.disabled) return;
+
+          // 禁用按钮，显示运行状态
+          runBtn.disabled = true;
+          runBtn.textContent = '执行中...';
+          updateStatus('running', '执行中...');
+
+          // 清空之前的日志（可选，也可以保留历史）
+          // clearLog();
+          addLogLine('[' + new Date().toLocaleTimeString() + '] 开始执行爬虫...', 'info');
+
+          // 发送请求执行爬虫
+          fetch('{{ url_for("scraper.test") }}', {
+            method: 'POST',
+            headers: {
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (resp) { return resp.json(); })
+            .then(function (data) {
+              // 显示所有输出行
+              if (data.output && data.output.length > 0) {
+                data.output.forEach(function (line) {
+                  var type = 'info';
+                  // 根据日志内容判断类型
+                  if (line.toLowerCase().includes('error') || line.toLowerCase().includes('失败')) {
+                    type = 'error';
+                  } else if (line.toLowerCase().includes('success') || line.toLowerCase().includes('成功')) {
+                    type = 'success';
+                  } else if (line.toLowerCase().includes('warning') || line.toLowerCase().includes('警告')) {
+                    type = 'warning';
+                  }
+                  addLogLine(line, type);
+                });
+              } else {
+                addLogLine('(无输出)', 'info');
+              }
+
+              // 显示结果
+              if (data.success) {
+                addLogLine('[' + new Date().toLocaleTimeString() + '] ✓ 爬虫执行完成', 'success');
+                updateStatus('success', '执行成功');
+              } else {
+                addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 爬虫执行失败', 'error');
+                if (data.error) {
+                  addLogLine('错误: ' + data.error, 'error');
+                }
+                updateStatus('error', '执行失败');
+              }
+            })
+            .catch(function (err) {
+              addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 请求失败: ' + err, 'error');
+              updateStatus('error', '请求失败');
+            })
+            .finally(function () {
+              runBtn.disabled = false;
+              runBtn.textContent = '执行爬虫';
+            });
+        });
+      }
+
+      if (clearBtn) {
+        clearBtn.addEventListener('click', clearLog);
+      }
+    })();
+  </script>
+</body>
+</html>
+
