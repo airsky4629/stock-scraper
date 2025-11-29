@@ -22,6 +22,10 @@
     .message-success { background: rgba(22,163,74,0.15); border: 1px solid #16a34a; color: #bbf7d0; }
     .message-error { background: rgba(220,38,38,0.15); border: 1px solid #ef4444; color: #fecaca; white-space: pre-wrap; }
 
+    .mode-switch { display: inline-flex; border-radius: 999px; background: #020617; border: 1px solid #1f2937; overflow: hidden; }
+    .mode-btn { padding: 4px 10px; font-size: 12px; border: none; background: transparent; color: #9ca3af; cursor: pointer; }
+    .mode-btn.active { background: #111827; color: #e5e7eb; }
+
     .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
     .toolbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
@@ -36,6 +40,20 @@
 
     code { background: #111827; padding: 2px 4px; border-radius: 3px; }
 
+    /* 可视化编辑模式样式 */
+    #visual-view { display: none; margin-top: 12px; }
+    .task-card { border-radius: 8px; border: 1px solid #1f2937; padding: 12px 14px; background: #020617; margin-bottom: 10px; }
+    .task-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .task-title { font-size: 13px; color: #e5e7eb; font-weight: 500; }
+    .task-command { font-size: 11px; color: #6b7280; font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; background: #111827; padding: 6px 8px; border-radius: 4px; margin-top: 8px; word-break: break-all; }
+    .task-command.readonly { color: #9ca3af; cursor: not-allowed; }
+    .time-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 16px; }
+    .field-group { display: flex; flex-direction: column; gap: 4px; }
+    .field-label { font-size: 12px; color: #9ca3af; }
+    .field-input { width: 100%; box-sizing: border-box; border-radius: 4px; border: 1px solid #374151; background: #020617; color: #e5e7eb; padding: 6px 8px; font-size: 12px; }
+    .field-input:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56,189,248,0.3); }
+    .field-input:disabled { opacity: 0.5; cursor: not-allowed; }
+
     @media (max-width: 640px) {
       .nav { padding: 8px 10px; flex-direction: column; align-items: flex-start; }
       .nav-title { font-size: 16px; margin-bottom: 4px; }
@@ -45,6 +63,7 @@
       h1 { font-size: 18px; }
       textarea { font-size: 12px; min-height: 200px; }
       .btn-primary, .btn-secondary { font-size: 12px; padding: 6px 12px; }
+      .time-fields { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -68,21 +87,481 @@
     {% endif %}
 
     <p>当前页面直接编辑 <code>appuser</code> 用户的 crontab 配置，保存后会立即生效（等价于在容器内执行 <code>crontab -e</code>）。</p>
-    <p>建议保持爬虫任务行类似如下格式（具体时间可按需调整）：</p>
-    <p><code>0 8 * * * cd /home/appuser/app && /usr/bin/python3 scraper.py &gt;&gt; scraper.log 2&gt;&1</code></p>
 
-    <form method="post" action="{{ url_for('cron.index') }}">
+    <form method="post" action="{{ url_for('cron.index') }}" id="cron-form">
       <div class="toolbar">
-        <span style="font-size:13px;color:#6b7280;">编辑下方 crontab 文本，每一行代表一条定时任务。</span>
+        <span style="font-size:13px;color:#6b7280;">选择编辑模式：</span>
         <div class="toolbar-right">
+          <div class="mode-switch">
+            <button type="button" class="mode-btn" id="mode-text-btn">文本模式</button>
+            <button type="button" class="mode-btn active" id="mode-visual-btn">可视化模式</button>
+          </div>
           <button type="submit" class="btn-primary">保存 crontab</button>
         </div>
       </div>
 
-      <textarea name="cron_text">{{ cron_text }}</textarea>
+      <!-- 文本编辑模式 -->
+      <div id="text-view">
+        <p style="margin-bottom: 8px;">直接编辑下方 crontab 文本，每一行代表一条定时任务。</p>
+        <textarea name="cron_text" id="cron-textarea">{{ cron_text }}</textarea>
+      </div>
+
+      <!-- 可视化编辑模式 -->
+      <div id="visual-view">
+        <p style="margin-bottom: 8px;">可视化编辑定时任务的时间配置，命令部分不可编辑（固定为爬虫脚本）。</p>
+        <div id="tasks-list"></div>
+      </div>
     </form>
   </div>
+
+  <script>
+    (function () {
+      var modeTextBtn = document.getElementById('mode-text-btn');
+      var modeVisualBtn = document.getElementById('mode-visual-btn');
+      var textView = document.getElementById('text-view');
+      var visualView = document.getElementById('visual-view');
+      var cronTextarea = document.getElementById('cron-textarea');
+      var cronForm = document.getElementById('cron-form');
+      var tasksList = document.getElementById('tasks-list');
+      var currentMode = 'visual'; // 默认可视化模式
+
+      // 从后端传入的任务数据
+      var tasksData = {{ tasks | tojson }};
+      // 确保 tasksData 是数组
+      if (!Array.isArray(tasksData)) {
+        tasksData = [];
+      }
+
+      // 默认命令（固定，不可编辑）
+      var DEFAULT_COMMAND = 'cd /home/appuser/app && /usr/bin/python3 /home/appuser/app/scraper.py >> /home/appuser/app/scraper.log 2>&1';
+
+      function renderVisualTasks() {
+        tasksList.innerHTML = '';
+        if (!tasksData || !tasksData.length) {
+          // 如果没有任务，创建一个默认任务
+          tasksData = [{
+            minute: '0',
+            hour: '8',
+            day: '*',
+            month: '*',
+            weekday: '*',
+            command: DEFAULT_COMMAND
+          }];
+        }
+        // 确保 tasksData 被正确设置（用于后续保存）
+
+        tasksData.forEach(function (task, index) {
+          var card = document.createElement('div');
+          card.className = 'task-card';
+          card.innerHTML = `
+            <div class="task-header">
+              <div class="task-title">定时任务 #${index + 1}</div>
+            </div>
+            <div class="time-fields">
+              <div class="field-group">
+                <label class="field-label">分钟 (0-59)</label>
+                <input type="text" class="field-input" data-field="minute" value="${task.minute || '*'}" placeholder="*" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">小时 (0-23)</label>
+                <input type="text" class="field-input" data-field="hour" value="${task.hour || '*'}" placeholder="*" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">日期 (1-31)</label>
+                <input type="text" class="field-input" data-field="day" value="${task.day || '*'}" placeholder="*" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">月份 (1-12)</label>
+                <input type="text" class="field-input" data-field="month" value="${task.month || '*'}" placeholder="*" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">星期 (0-7, 0和7都表示周日)</label>
+                <input type="text" class="field-input" data-field="weekday" value="${task.weekday || '*'}" placeholder="*" />
+              </div>
+            </div>
+            <div class="task-command readonly" title="命令部分不可编辑">${task.command || DEFAULT_COMMAND}</div>
+          `;
+          tasksList.appendChild(card);
+        });
+      }
+
+      function buildCronTextFromVisual() {
+        // 从可视化模式收集任务，构建 crontab 文本
+        var cards = tasksList.querySelectorAll('.task-card');
+        var tasks = [];
+        cards.forEach(function (card) {
+          var minute = card.querySelector('[data-field="minute"]').value.trim() || '*';
+          var hour = card.querySelector('[data-field="hour"]').value.trim() || '*';
+          var day = card.querySelector('[data-field="day"]').value.trim() || '*';
+          var month = card.querySelector('[data-field="month"]').value.trim() || '*';
+          var weekday = card.querySelector('[data-field="weekday"]').value.trim() || '*';
+          // 从任务卡片中读取命令（从 readonly 的 task-command 元素中获取）
+          var commandEl = card.querySelector('.task-command');
+          var command = commandEl ? commandEl.textContent.trim() : DEFAULT_COMMAND;
+          
+          tasks.push({
+            minute: minute,
+            hour: hour,
+            day: day,
+            month: month,
+            weekday: weekday,
+            command: command
+          });
+        });
+        
+        // 如果 DOM 中没有任务卡片，但 tasksData 有数据，使用 tasksData
+        if (tasks.length === 0 && tasksData && tasksData.length > 0) {
+          tasks = tasksData.map(function (task) {
+            return {
+              minute: task.minute || '*',
+              hour: task.hour || '*',
+              day: task.day || '*',
+              month: task.month || '*',
+              weekday: task.weekday || '*',
+              command: task.command || DEFAULT_COMMAND
+            };
+          });
+        }
+        
+        // 如果还是没有任务，使用默认任务
+        if (tasks.length === 0) {
+          tasks = [{
+            minute: '0',
+            hour: '8',
+            day: '*',
+            month: '*',
+            weekday: '*',
+            command: DEFAULT_COMMAND
+          }];
+        }
+        
+        // 更新 tasksData，保持同步
+        tasksData = tasks;
+        
+        // 构建 crontab 文本
+        var lines = tasks.map(function (task) {
+          return task.minute + ' ' + task.hour + ' ' + task.day + ' ' + task.month + ' ' + task.weekday + ' ' + task.command;
+        });
+        return lines.join('\n') + '\n';
+      }
+
+      function parseCronTextToTasks(text) {
+        // 从 crontab 文本解析任务
+        if (!text || !text.trim()) {
+          return [];
+        }
+        var lines = text.split('\n').filter(function (line) {
+          return line.trim() && !line.trim().startsWith('#');
+        });
+        var tasks = [];
+        lines.forEach(function (line) {
+          line = line.trim();
+          if (!line) return;
+          // 使用正则表达式更准确地分割 cron 表达式和命令
+          // cron 表达式格式：分 时 日 月 周 命令
+          var match = line.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/);
+          if (match) {
+            tasks.push({
+              minute: match[1],
+              hour: match[2],
+              day: match[3],
+              month: match[4],
+              weekday: match[5],
+              command: match[6]
+            });
+          }
+        });
+        return tasks;
+      }
+
+      function enterTextMode() {
+        if (currentMode === 'text') return;
+        
+        // 从可视化模式同步数据到文本模式
+        if (currentMode === 'visual') {
+          var cronText = buildCronTextFromVisual();
+          cronTextarea.value = cronText;
+        }
+        
+        textView.style.display = 'block';
+        visualView.style.display = 'none';
+        modeTextBtn.classList.add('active');
+        modeVisualBtn.classList.remove('active');
+        currentMode = 'text';
+      }
+
+      function enterVisualMode() {
+        if (currentMode === 'visual') return;
+        
+        // 从文本模式同步数据到可视化模式
+        if (currentMode === 'text') {
+          var cronText = cronTextarea.value.trim();
+          if (cronText) {
+            var parsedTasks = parseCronTextToTasks(cronText);
+            // 只有当解析到任务时才更新 tasksData，避免覆盖已有数据
+            if (parsedTasks.length > 0) {
+              tasksData = parsedTasks;
+            } else if (!tasksData || tasksData.length === 0) {
+              // 只有在 tasksData 也为空时才使用默认任务
+              tasksData = [{
+                minute: '0',
+                hour: '8',
+                day: '*',
+                month: '*',
+                weekday: '*',
+                command: DEFAULT_COMMAND
+              }];
+            }
+          } else {
+            // 如果文本为空，且 tasksData 也为空，才使用默认任务
+            if (!tasksData || tasksData.length === 0) {
+              tasksData = [{
+                minute: '0',
+                hour: '8',
+                day: '*',
+                month: '*',
+                weekday: '*',
+                command: DEFAULT_COMMAND
+              }];
+            }
+          }
+        }
+        
+        textView.style.display = 'none';
+        visualView.style.display = 'block';
+        modeVisualBtn.classList.add('active');
+        modeTextBtn.classList.remove('active');
+        currentMode = 'visual';
+        renderVisualTasks();
+      }
+
+      if (modeTextBtn && modeVisualBtn) {
+        modeTextBtn.addEventListener('click', enterTextMode);
+        modeVisualBtn.addEventListener('click', enterVisualMode);
+      }
+
+      // 表单提交处理
+      if (cronForm) {
+        cronForm.addEventListener('submit', function (evt) {
+          evt.preventDefault();
+
+          var formData;
+          if (currentMode === 'visual') {
+            // 可视化模式：收集所有任务的时间字段，构建完整的 cron 行
+            // 如果还没有渲染任务，先渲染一次确保有默认任务
+            var cards = tasksList.querySelectorAll('.task-card');
+            if (cards.length === 0) {
+              renderVisualTasks();
+              cards = tasksList.querySelectorAll('.task-card');
+            }
+            
+            var tasks = [];
+            cards.forEach(function (card) {
+              var minute = card.querySelector('[data-field="minute"]').value.trim() || '*';
+              var hour = card.querySelector('[data-field="hour"]').value.trim() || '*';
+              var day = card.querySelector('[data-field="day"]').value.trim() || '*';
+              var month = card.querySelector('[data-field="month"]').value.trim() || '*';
+              var weekday = card.querySelector('[data-field="weekday"]').value.trim() || '*';
+              tasks.push({
+                minute: minute,
+                hour: hour,
+                day: day,
+                month: month,
+                weekday: weekday,
+                command: DEFAULT_COMMAND
+              });
+            });
+            
+            // 如果收集到的任务为空，使用默认任务
+            if (tasks.length === 0) {
+              tasks = [{
+                minute: '0',
+                hour: '8',
+                day: '*',
+                month: '*',
+                weekday: '*',
+                command: DEFAULT_COMMAND
+              }];
+            }
+
+            // 通过 Ajax 提交 JSON 格式的任务列表
+            fetch(cronForm.action, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              body: JSON.stringify({ tasks: tasks })
+            })
+              .then(function (resp) {
+                if (resp.headers.get('content-type') && resp.headers.get('content-type').includes('application/json')) {
+                  return resp.json();
+                } else {
+                  return resp.text().then(function (html) {
+                    // 如果返回 HTML，解析并提取消息
+                    var parser = new DOMParser();
+                    var doc = parser.parseFromString(html, 'text/html');
+                    var newMsg = doc.querySelector('.message');
+                    var msgText = newMsg ? newMsg.textContent : '保存成功';
+                    var isSuccess = newMsg ? newMsg.classList.contains('message-success') : true;
+                    return { success: isSuccess, message: msgText };
+                  });
+                }
+              })
+              .then(function (result) {
+                // 显示消息
+                var msgDiv = document.createElement('div');
+                msgDiv.className = 'message ' + (result.success ? 'message-success' : 'message-error');
+                msgDiv.textContent = result.message || (result.success ? '保存成功' : '保存失败');
+                var curMsg = document.querySelector('.message');
+                if (curMsg) {
+                  curMsg.parentNode.replaceChild(msgDiv, curMsg);
+                } else {
+                  var container = document.querySelector('.container');
+                  if (container) {
+                    var h1 = container.querySelector('h1');
+                    if (h1 && h1.nextSibling) {
+                      container.insertBefore(msgDiv, h1.nextSibling);
+                    } else if (h1) {
+                      container.insertBefore(msgDiv, h1.nextSibling || h1);
+                    }
+                  }
+                }
+
+                // 如果成功，重新加载任务数据
+                if (result.success && result.tasks) {
+                  tasksData = result.tasks;
+                  renderVisualTasks();
+                  // 同时更新文本区域
+                  var lines = result.tasks.map(function (task) {
+                    return task.minute + ' ' + task.hour + ' ' + task.day + ' ' + task.month + ' ' + task.weekday + ' ' + task.command;
+                  });
+                  cronTextarea.value = lines.join('\n') + '\n';
+                } else if (result.success) {
+                  // 如果只返回成功消息，通过 Ajax 重新获取完整配置（不刷新页面）
+                  fetch(cronForm.action, {
+                    method: 'GET',
+                    headers: {
+                      'X-Requested-With': 'XMLHttpRequest'
+                    }
+                  })
+                    .then(function (resp) { return resp.text(); })
+                    .then(function (html) {
+                      var parser = new DOMParser();
+                      var doc = parser.parseFromString(html, 'text/html');
+                      var newTextarea = doc.querySelector('#cron-textarea');
+                      if (newTextarea) {
+                        cronTextarea.value = newTextarea.value || newTextarea.textContent || '';
+                        // 重新解析任务
+                        var lines = cronTextarea.value.split('\n').filter(function (line) {
+                          return line.trim() && !line.trim().startsWith('#');
+                        });
+                        tasksData = [];
+                        lines.forEach(function (line) {
+                          var parts = line.trim().split(/\s+/);
+                          if (parts.length >= 6) {
+                            tasksData.push({
+                              minute: parts[0],
+                              hour: parts[1],
+                              day: parts[2],
+                              month: parts[3],
+                              weekday: parts[4],
+                              command: parts.slice(5).join(' ')
+                            });
+                          }
+                        });
+                        renderVisualTasks();
+                      }
+                    })
+                    .catch(function (err) {
+                      console.warn('重新加载配置失败：', err);
+                    });
+                }
+              })
+              .catch(function (err) {
+                alert('保存失败：\\n' + err);
+              });
+          } else {
+            // 文本模式：通过 Ajax 提交表单数据
+            // 如果文本区域为空，使用默认任务
+            var cronText = cronTextarea.value.trim();
+            if (!cronText) {
+              // 创建一个默认任务
+              cronText = '0 8 * * * ' + DEFAULT_COMMAND + '\n';
+              cronTextarea.value = cronText;
+            }
+            var formData = new FormData(cronForm);
+            fetch(cronForm.action, {
+              method: 'POST',
+              headers: {
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              body: formData
+            })
+              .then(function (resp) { return resp.text(); })
+              .then(function (html) {
+                // 解析返回的 HTML，更新消息和内容
+                var parser = new DOMParser();
+                var doc = parser.parseFromString(html, 'text/html');
+                
+                // 更新消息
+                var newMsg = doc.querySelector('.message');
+                var curMsg = document.querySelector('.message');
+                if (newMsg) {
+                  var msgDiv = newMsg.cloneNode(true);
+                  if (curMsg) {
+                    curMsg.parentNode.replaceChild(msgDiv, curMsg);
+                  } else {
+                    var container = document.querySelector('.container');
+                    if (container) {
+                      var h1 = container.querySelector('h1');
+                      if (h1 && h1.nextSibling) {
+                        container.insertBefore(msgDiv, h1.nextSibling);
+                      } else if (h1) {
+                        container.insertBefore(msgDiv, h1.nextSibling || h1);
+                      }
+                    }
+                  }
+                }
+
+                // 更新文本区域内容
+                var newTextarea = doc.querySelector('#cron-textarea');
+                if (newTextarea) {
+                  cronTextarea.value = newTextarea.value || newTextarea.textContent || '';
+                  
+                  // 如果当前在可视化模式，也更新任务数据
+                  if (currentMode === 'visual') {
+                    var lines = cronTextarea.value.split('\n').filter(function (line) {
+                      return line.trim() && !line.trim().startsWith('#');
+                    });
+                    tasksData = [];
+                    lines.forEach(function (line) {
+                      var parts = line.trim().split(/\s+/);
+                      if (parts.length >= 6) {
+                        tasksData.push({
+                          minute: parts[0],
+                          hour: parts[1],
+                          day: parts[2],
+                          month: parts[3],
+                          weekday: parts[4],
+                          command: parts.slice(5).join(' ')
+                        });
+                      }
+                    });
+                    renderVisualTasks();
+                  }
+                }
+              })
+              .catch(function (err) {
+                alert('保存失败：\\n' + err);
+              });
+          }
+        });
+      }
+
+      // 初始化：默认进入可视化模式
+      enterVisualMode();
+    })();
+  </script>
 </body>
 </html>
-
-

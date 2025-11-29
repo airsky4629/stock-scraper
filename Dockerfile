@@ -39,9 +39,9 @@ COPY --chown=appuser:appuser . .
 USER appuser
 
 # --- Stage 3: Cron & Entrypoint Setup ---
-# 复制本地的crontab配置文件到镜像中
+# 复制本地的crontab配置文件到镜像中（已迁移到 config 目录）
 USER root
-COPY ./docker_crontab /home/appuser/app/mycron
+COPY ./config/docker_crontab /home/appuser/app/mycron
 # 使用 root 用户为 appuser 安装 crontab
 RUN crontab -u appuser /home/appuser/app/mycron
 
