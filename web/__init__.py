@@ -5,6 +5,7 @@ from flask import Flask
 from .views.config_view import register_routes
 from .views.cron_view import register_cron_routes
 from .views.scraper_view import register_scraper_routes
+from .views.log_view import register_log_routes
 
 
 def create_app() -> Flask:
@@ -25,6 +26,8 @@ def create_app() -> Flask:
     register_cron_routes(app)
     # 注册爬虫测试路由
     register_scraper_routes(app)
+    # 注册日志查看路由
+    register_log_routes(app)
 
     return app
 

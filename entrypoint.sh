@@ -13,6 +13,11 @@ fi
 mkdir -p /var/run
 chmod 755 /var/run
 
+# 确保日志文件存在且有正确权限（appuser 需要写入权限）
+touch /home/appuser/app/scraper.log
+chown appuser:appuser /home/appuser/app/scraper.log
+chmod 644 /home/appuser/app/scraper.log
+
 # 1. 启动 cron 守护进程（前台模式 -f），
 #    放到后台运行，这样当前脚本可以继续执行后面的命令
 echo "[entrypoint] 启动 cron 守护进程..."

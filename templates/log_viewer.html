@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>日志查看 - 股票监控控制台</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 0; background: #0f172a; color: #e5e7eb; }
+    header { border-bottom: 1px solid #1f2937; background: #020617; }
+    .nav { max-width: 960px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .nav-title { font-size: 18px; font-weight: 600; color: #f9fafb; }
+    .nav-links { display: flex; gap: 16px; font-size: 14px; }
+    .nav-links a { color: #9ca3af; text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
+    .nav-links a:hover { color: #e5e7eb; border-bottom-color: #3b82f6; }
+    .nav-links a.primary { color: #bfdbfe; border-bottom-color: #3b82f6; }
+
+    .container { max-width: 960px; margin: 16px auto 24px; background: #020617; padding: 16px 16px 20px; border-radius: 8px; box-shadow: 0 20px 45px rgba(15,23,42,0.8); border: 1px solid #1f2937; }
+    h1 { margin-top: 0; font-size: 20px; color: #f9fafb; }
+    p { margin: 4px 0; color: #9ca3af; font-size: 13px; }
+
+    .log-info { margin-bottom: 12px; padding: 8px 12px; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.3); border-radius: 4px; font-size: 12px; color: #93c5fd; }
+    .log-info strong { color: #bfdbfe; }
+
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .btn-primary { background: #2563eb; border: none; color: #e5e7eb; padding: 8px 20px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary { background: #111827; border: none; color: #e5e7eb; padding: 6px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .btn-secondary:hover { background: #1f2937; }
+    .btn-secondary.active { background: #1e40af; color: #bfdbfe; }
+
+    .log-container { background: #020617; border: 1px solid #374151; border-radius: 6px; padding: 12px; min-height: 300px; max-height: 600px; overflow-y: auto; font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 12px; line-height: 1.6; }
+    .log-line { margin: 2px 0; white-space: pre-wrap; word-break: break-word; }
+    .log-line.info { color: #9ca3af; }
+    .log-line.success { color: #bbf7d0; }
+    .log-line.error { color: #fecaca; }
+    .log-line.warning { color: #fde68a; }
+    .log-placeholder { color: #6b7280; font-style: italic; text-align: center; padding: 40px 0; }
+
+    .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+    .status-dot.running { background: #3b82f6; animation: pulse 1.5s ease-in-out infinite; }
+    .status-dot.paused { background: #f59e0b; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    @media (max-width: 640px) {
+      .nav { padding: 8px 10px; flex-direction: column; align-items: flex-start; }
+      .nav-title { font-size: 16px; margin-bottom: 4px; }
+      .nav-links { width: 100%; justify-content: flex-start; overflow-x: auto; }
+      .container { margin: 10px auto 16px; padding: 12px 10px 16px; border-radius: 0; box-shadow: none; border-left: none; border-right: none; }
+      h1 { font-size: 18px; }
+      .log-container { font-size: 11px; min-height: 200px; max-height: 400px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="nav-title">股票监控控制台</div>
+      <nav class="nav-links">
+        <a href="{{ url_for('main.home') }}">首页</a>
+        <a href="{{ url_for('config.index') }}">配置管理</a>
+        <a href="{{ url_for('cron.index') }}">定时任务</a>
+        <a href="{{ url_for('scraper.test') }}">爬虫测试</a>
+        <a href="{{ url_for('log.viewer') }}" class="primary">日志查看</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container">
+    <h1>执行日志查看</h1>
+    <p>实时查看爬虫脚本的执行日志，日志文件会持续更新。</p>
+
+    {% if log_path %}
+    <div class="log-info">
+      <strong>日志文件：</strong>{{ log_path }}
+    </div>
+    {% endif %}
+
+    <div class="toolbar">
+      <div class="status">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">连接中...</span>
+      </div>
+      <div>
+        <button class="btn-secondary" type="button" id="pause-btn" style="display: none;">暂停跟踪</button>
+        <button class="btn-secondary" type="button" id="resume-btn" style="display: none;">继续跟踪</button>
+        <button class="btn-secondary" type="button" id="clear-log-btn">清空显示</button>
+        <button class="btn-secondary" type="button" id="refresh-btn">刷新日志</button>
+      </div>
+    </div>
+
+    <div class="log-container" id="log-container">
+      <div class="log-placeholder">正在加载日志...</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var pauseBtn = document.getElementById('pause-btn');
+      var resumeBtn = document.getElementById('resume-btn');
+      var clearBtn = document.getElementById('clear-log-btn');
+      var refreshBtn = document.getElementById('refresh-btn');
+      var logContainer = document.getElementById('log-container');
+      var statusDot = document.getElementById('status-dot');
+      var statusText = document.getElementById('status-text');
+
+      var reader = null;
+      var isPaused = false;
+      var isFollowing = true;
+
+      function addLogLine(text, type) {
+        // 移除占位符
+        var placeholder = logContainer.querySelector('.log-placeholder');
+        if (placeholder) {
+          placeholder.remove();
+        }
+
+        var line = document.createElement('div');
+        line.className = 'log-line ' + (type || 'info');
+        line.textContent = text;
+        logContainer.appendChild(line);
+        // 自动滚动到底部
+        logContainer.scrollTop = logContainer.scrollHeight;
+      }
+
+      function updateStatus(status, text) {
+        statusDot.className = 'status-dot ' + status;
+        statusText.textContent = text || '就绪';
+      }
+
+      function clearLog() {
+        logContainer.innerHTML = '<div class="log-placeholder">日志已清空，等待新日志...</div>';
+      }
+
+      function getLogType(line) {
+        var lower = line.toLowerCase();
+        if (lower.includes('error') || lower.includes('失败') || lower.includes('exception')) {
+          return 'error';
+        } else if (lower.includes('success') || lower.includes('成功') || lower.includes('完成')) {
+          return 'success';
+        } else if (lower.includes('warning') || lower.includes('警告')) {
+          return 'warning';
+        }
+        return 'info';
+      }
+
+      function startStream(follow) {
+        if (reader && !isPaused) {
+          // 如果已有流在运行且未暂停，先关闭
+          if (reader.cancel) {
+            reader.cancel();
+          }
+        }
+
+        isPaused = false;
+        isFollowing = follow !== false;
+        updateStatus('running', '正在跟踪日志...');
+        pauseBtn.style.display = 'inline-block';
+        resumeBtn.style.display = 'none';
+
+        var url = '{{ url_for("log.stream") }}?follow=' + (isFollowing ? 'true' : 'false') + '&lines=100';
+        fetch(url, {
+          method: 'GET',
+          headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+          }
+        })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error('请求失败: ' + response.status);
+            }
+
+            reader = response.body.getReader();
+            var decoder = new TextDecoder('utf-8');
+            var buffer = '';
+
+            function readStream() {
+              if (isPaused) {
+                // 如果已暂停，等待恢复
+                setTimeout(readStream, 500);
+                return;
+              }
+
+              reader.read().then(function (result) {
+                if (result.done) {
+                  // 流结束
+                  if (isFollowing) {
+                    // 如果应该持续跟踪，可能是连接断开，尝试重新连接
+                    setTimeout(function () {
+                      startStream(true);
+                    }, 2000);
+                  } else {
+                    updateStatus('', '日志读取完成');
+                  }
+                  return;
+                }
+
+                // 解码数据
+                buffer += decoder.decode(result.value, { stream: true });
+                
+                // 按行分割（SSE 格式：data: {...}\n\n）
+                var lines = buffer.split('\n\n');
+                buffer = lines.pop() || ''; // 保留最后一个不完整的行
+
+                lines.forEach(function (line) {
+                  if (line.startsWith('data: ')) {
+                    try {
+                      var jsonStr = line.substring(6); // 去掉 'data: ' 前缀
+                      var data = JSON.parse(jsonStr);
+                      
+                      if (data.type === 'log') {
+                        // 显示日志行
+                        var logLine = data.line;
+                        addLogLine(logLine, getLogType(logLine));
+                      } else if (data.type === 'done') {
+                        // 读取完成（非跟踪模式）
+                        updateStatus('', '日志读取完成');
+                        pauseBtn.style.display = 'none';
+                        resumeBtn.style.display = 'none';
+                      } else if (data.type === 'error') {
+                        // 发生错误
+                        addLogLine('错误: ' + data.message, 'error');
+                        updateStatus('', '发生错误');
+                        pauseBtn.style.display = 'none';
+                        resumeBtn.style.display = 'none';
+                      }
+                    } catch (e) {
+                      console.error('解析事件数据失败:', e, line);
+                    }
+                  }
+                });
+
+                // 继续读取
+                readStream();
+              }).catch(function (err) {
+                addLogLine('读取流失败: ' + err.message, 'error');
+                updateStatus('', '连接断开');
+                // 尝试重新连接
+                if (isFollowing) {
+                  setTimeout(function () {
+                    startStream(true);
+                  }, 2000);
+                }
+              });
+            }
+
+            // 开始读取流
+            readStream();
+          })
+          .catch(function (err) {
+            addLogLine('请求失败: ' + err.message, 'error');
+            updateStatus('', '连接失败');
+            pauseBtn.style.display = 'none';
+            resumeBtn.style.display = 'none';
+          });
+      }
+
+      // 暂停跟踪
+      if (pauseBtn) {
+        pauseBtn.addEventListener('click', function () {
+          isPaused = true;
+          pauseBtn.style.display = 'none';
+          resumeBtn.style.display = 'inline-block';
+          updateStatus('paused', '已暂停');
+        });
+      }
+
+      // 继续跟踪
+      if (resumeBtn) {
+        resumeBtn.addEventListener('click', function () {
+          isPaused = false;
+          pauseBtn.style.display = 'inline-block';
+          resumeBtn.style.display = 'none';
+          updateStatus('running', '正在跟踪日志...');
+        });
+      }
+
+      // 清空显示
+      if (clearBtn) {
+        clearBtn.addEventListener('click', clearLog);
+      }
+
+      // 刷新日志（重新加载最后100行）
+      if (refreshBtn) {
+        refreshBtn.addEventListener('click', function () {
+          clearLog();
+          startStream(false);
+        });
+      }
+
+      // 页面加载时自动开始跟踪
+      startStream(true);
+    })();
+  </script>
+</body>
+</html>
+

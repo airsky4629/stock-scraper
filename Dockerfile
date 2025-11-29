@@ -35,6 +35,11 @@ RUN pip3 install --no-cache-dir -r /home/appuser/app/requirements.txt
 # 复制应用代码
 COPY --chown=appuser:appuser . .
 
+# 确保应用目录权限正确，并创建日志文件
+RUN chown -R appuser:appuser /home/appuser/app && \
+    touch /home/appuser/app/scraper.log && \
+    chown appuser:appuser /home/appuser/app/scraper.log && \
+    chmod 644 /home/appuser/app/scraper.log
 
 # --- Stage 3: Cron & Entrypoint Setup ---
 # 复制本地的crontab配置文件到镜像中（已迁移到 config 目录）

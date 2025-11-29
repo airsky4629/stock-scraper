@@ -61,6 +61,7 @@
           <a href="{{ url_for('config.index') }}">配置管理</a>
           <a href="{{ url_for('cron.index') }}">定时任务</a>
           <a href="{{ url_for('scraper.test') }}">爬虫测试</a>
+          <a href="{{ url_for('log.viewer') }}">日志查看</a>
         </nav>
       </div>
     </header>
@@ -101,6 +102,17 @@
             </div>
             <a href="{{ url_for('scraper.test') }}">
               打开测试页面
+              <span class="arrow">→</span>
+            </a>
+          </div>
+
+          <div class="card">
+            <div class="card-title">日志查看</div>
+            <div class="card-desc">
+              实时查看爬虫脚本的执行日志，支持流式输出和暂停/继续跟踪，方便监控爬虫运行状态。
+            </div>
+            <a href="{{ url_for('log.viewer') }}">
+              查看执行日志
               <span class="arrow">→</span>
             </a>
           </div>
