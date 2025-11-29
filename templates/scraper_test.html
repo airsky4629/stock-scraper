@@ -131,50 +131,101 @@
           // clearLog();
           addLogLine('[' + new Date().toLocaleTimeString() + '] 开始执行爬虫...', 'info');
 
-          // 发送请求执行爬虫
-          fetch('{{ url_for("scraper.test") }}', {
+          // 使用 fetch 流式读取日志
+          var url = '{{ url_for("scraper.run") }}';
+          fetch(url, {
             method: 'POST',
             headers: {
               'X-Requested-With': 'XMLHttpRequest'
             }
           })
-            .then(function (resp) { return resp.json(); })
-            .then(function (data) {
-              // 显示所有输出行
-              if (data.output && data.output.length > 0) {
-                data.output.forEach(function (line) {
-                  var type = 'info';
-                  // 根据日志内容判断类型
-                  if (line.toLowerCase().includes('error') || line.toLowerCase().includes('失败')) {
-                    type = 'error';
-                  } else if (line.toLowerCase().includes('success') || line.toLowerCase().includes('成功')) {
-                    type = 'success';
-                  } else if (line.toLowerCase().includes('warning') || line.toLowerCase().includes('警告')) {
-                    type = 'warning';
-                  }
-                  addLogLine(line, type);
-                });
-              } else {
-                addLogLine('(无输出)', 'info');
+            .then(function (response) {
+              if (!response.ok) {
+                throw new Error('请求失败: ' + response.status);
               }
 
-              // 显示结果
-              if (data.success) {
-                addLogLine('[' + new Date().toLocaleTimeString() + '] ✓ 爬虫执行完成', 'success');
-                updateStatus('success', '执行成功');
-              } else {
-                addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 爬虫执行失败', 'error');
-                if (data.error) {
-                  addLogLine('错误: ' + data.error, 'error');
-                }
-                updateStatus('error', '执行失败');
+              var reader = response.body.getReader();
+              var decoder = new TextDecoder();
+              var buffer = '';
+
+              function readStream() {
+                reader.read().then(function (result) {
+                  if (result.done) {
+                    // 流结束
+                    runBtn.disabled = false;
+                    runBtn.textContent = '执行爬虫';
+                    return;
+                  }
+
+                  // 解码数据
+                  buffer += decoder.decode(result.value, { stream: true });
+                  
+                  // 按行分割（SSE 格式：data: {...}\n\n）
+                  var lines = buffer.split('\n\n');
+                  buffer = lines.pop() || ''; // 保留最后一个不完整的行
+
+                  lines.forEach(function (line) {
+                    if (line.startsWith('data: ')) {
+                      try {
+                        var jsonStr = line.substring(6); // 去掉 'data: ' 前缀
+                        var data = JSON.parse(jsonStr);
+                        
+                        if (data.type === 'log') {
+                          // 显示日志行
+                          var logLine = data.line;
+                          var logType = 'info';
+                          // 根据日志内容判断类型
+                          if (logLine.toLowerCase().includes('error') || logLine.toLowerCase().includes('失败')) {
+                            logType = 'error';
+                          } else if (logLine.toLowerCase().includes('success') || logLine.toLowerCase().includes('成功')) {
+                            logType = 'success';
+                          } else if (logLine.toLowerCase().includes('warning') || logLine.toLowerCase().includes('警告')) {
+                            logType = 'warning';
+                          }
+                          addLogLine(logLine, logType);
+                        } else if (data.type === 'done') {
+                          // 执行完成
+                          if (data.success) {
+                            addLogLine('[' + new Date().toLocaleTimeString() + '] ✓ 爬虫执行完成', 'success');
+                            updateStatus('success', '执行成功');
+                          } else {
+                            addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 爬虫执行失败', 'error');
+                            if (data.message) {
+                              addLogLine('错误: ' + data.message, 'error');
+                            }
+                            updateStatus('error', '执行失败');
+                          }
+                          runBtn.disabled = false;
+                          runBtn.textContent = '执行爬虫';
+                        } else if (data.type === 'error') {
+                          // 发生错误
+                          addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ ' + data.message, 'error');
+                          updateStatus('error', '执行失败');
+                          runBtn.disabled = false;
+                          runBtn.textContent = '执行爬虫';
+                        }
+                      } catch (e) {
+                        console.error('解析事件数据失败:', e, line);
+                      }
+                    }
+                  });
+
+                  // 继续读取
+                  readStream();
+                }).catch(function (err) {
+                  addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 读取流失败: ' + err, 'error');
+                  updateStatus('error', '读取失败');
+                  runBtn.disabled = false;
+                  runBtn.textContent = '执行爬虫';
+                });
               }
+
+              // 开始读取流
+              readStream();
             })
             .catch(function (err) {
               addLogLine('[' + new Date().toLocaleTimeString() + '] ✗ 请求失败: ' + err, 'error');
               updateStatus('error', '请求失败');
-            })
-            .finally(function () {
               runBtn.disabled = false;
               runBtn.textContent = '执行爬虫';
             });

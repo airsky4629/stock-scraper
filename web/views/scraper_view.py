@@ -1,30 +1,38 @@
-from flask import Blueprint, render_template, jsonify, request
+from flask import Blueprint, render_template, Response, request
 
-from ..services.scraper_service import run_scraper
+from ..services.scraper_service import run_scraper_stream
 
 
 scraper_bp = Blueprint("scraper", __name__)
 
 
-@scraper_bp.route("/", methods=["GET", "POST"])
+@scraper_bp.route("/", methods=["GET"])
 def test():
     """
-    爬虫测试页面：
-    - GET: 显示测试页面
-    - POST: 执行爬虫并返回日志
+    爬虫测试页面：显示测试界面
     """
-    if request.method == "POST":
-        # 执行爬虫
-        success, output_lines, error_msg = run_scraper()
-        
-        return jsonify({
-            "success": success,
-            "output": output_lines,
-            "error": error_msg
-        })
-
-    # GET 请求：显示测试页面
     return render_template("scraper_test.html")
+
+
+@scraper_bp.route("/run", methods=["GET", "POST"])
+def run():
+    """
+    执行爬虫并流式返回日志（Server-Sent Events）
+    支持 GET 和 POST 请求
+    """
+    def generate():
+        for chunk in run_scraper_stream():
+            yield chunk
+    
+    return Response(
+        generate(),
+        mimetype='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache',
+            'X-Accel-Buffering': 'no',  # 禁用 nginx 缓冲
+            'Connection': 'keep-alive'
+        }
+    )
 
 
 def register_scraper_routes(app):

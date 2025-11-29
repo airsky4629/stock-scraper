@@ -1,9 +1,8 @@
 import os
 import subprocess
 import sys
-from typing import Tuple, List
-from io import StringIO
-import logging
+import json
+from typing import Generator
 
 # 项目根目录：.../stock-scraper
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -11,75 +10,67 @@ SCRAPER_PATH = os.path.join(ROOT_DIR, "scraper.py")
 CONFIG_PATH = os.path.join(ROOT_DIR, "config", "config.json")
 
 
-class ScraperOutputCapture:
+def run_scraper_stream() -> Generator[str, None, None]:
     """
-    捕获爬虫脚本的标准输出和标准错误。
-    """
-    def __init__(self):
-        self.stdout_lines = []
-        self.stderr_lines = []
-        self.stdout_buffer = StringIO()
-        self.stderr_buffer = StringIO()
-
-    def get_stdout(self) -> str:
-        return self.stdout_buffer.getvalue()
-
-    def get_stderr(self) -> str:
-        return self.stderr_buffer.getvalue()
-
-    def get_all_lines(self) -> List[str]:
-        """返回所有输出行（包括 stdout 和 stderr）"""
-        all_lines = []
-        stdout = self.get_stdout()
-        stderr = self.get_stderr()
-        if stdout:
-            all_lines.extend(stdout.splitlines())
-        if stderr:
-            all_lines.extend(stderr.splitlines())
-        return all_lines
-
-
-def run_scraper() -> Tuple[bool, List[str], str]:
-    """
-    执行爬虫脚本并捕获输出。
-    :return: (是否成功, 输出行列表, 错误信息)
+    执行爬虫脚本并流式返回输出。
+    使用生成器实时产生日志行。
+    :yield: 日志行（JSON 格式字符串）
     """
     if not os.path.exists(SCRAPER_PATH):
-        return False, [], f"爬虫脚本不存在: {SCRAPER_PATH}"
+        error_data = json.dumps({"type": "error", "message": f"爬虫脚本不存在: {SCRAPER_PATH}"}, ensure_ascii=False)
+        yield f'data: {error_data}\n\n'
+        return
 
     if not os.path.exists(CONFIG_PATH):
-        return False, [], f"配置文件不存在: {CONFIG_PATH}"
+        error_data = json.dumps({"type": "error", "message": f"配置文件不存在: {CONFIG_PATH}"}, ensure_ascii=False)
+        yield f'data: {error_data}\n\n'
+        return
 
     try:
-        # 使用 subprocess 执行爬虫脚本，捕获输出
-        result = subprocess.run(
+        # 使用 Popen 实时读取输出
+        process = subprocess.Popen(
             [sys.executable, SCRAPER_PATH],
             cwd=ROOT_DIR,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,  # 将 stderr 合并到 stdout
             text=True,
-            timeout=300,  # 5 分钟超时
+            bufsize=1,  # 行缓冲
             encoding='utf-8',
-            errors='replace'  # 处理编码错误
+            errors='replace'
         )
 
-        # 收集所有输出行
-        output_lines = []
-        if result.stdout:
-            output_lines.extend(result.stdout.splitlines())
-        if result.stderr:
-            output_lines.extend(result.stderr.splitlines())
-
-        # 如果返回码非 0，视为失败
-        if result.returncode != 0:
-            error_msg = f"爬虫执行失败，返回码: {result.returncode}"
-            if result.stderr:
-                error_msg += f"\n错误信息: {result.stderr}"
-            return False, output_lines, error_msg
-
-        return True, output_lines, ""
+        # 实时读取输出
+        try:
+            for line in iter(process.stdout.readline, ''):
+                if line:
+                    # 清理行尾换行符
+                    line = line.rstrip('\n\r')
+                    if line:
+                        # 发送日志行（SSE 格式）
+                        log_data = json.dumps({"type": "log", "line": line}, ensure_ascii=False)
+                        yield f'data: {log_data}\n\n'
+            
+            # 等待进程结束
+            process.wait()
+            
+            # 发送完成消息
+            if process.returncode == 0:
+                done_data = json.dumps({"type": "done", "success": True, "message": "爬虫执行完成"}, ensure_ascii=False)
+                yield f'data: {done_data}\n\n'
+            else:
+                done_data = json.dumps({"type": "done", "success": False, "message": f"爬虫执行失败，返回码: {process.returncode}"}, ensure_ascii=False)
+                yield f'data: {done_data}\n\n'
+                
+        except Exception as e:
+            error_data = json.dumps({"type": "error", "message": f"读取输出时发生异常: {str(e)}"}, ensure_ascii=False)
+            yield f'data: {error_data}\n\n'
+            process.kill()
+            process.wait()
 
     except subprocess.TimeoutExpired:
-        return False, [], "爬虫执行超时（超过 5 分钟）"
+        error_data = json.dumps({"type": "error", "message": "爬虫执行超时（超过 5 分钟）"}, ensure_ascii=False)
+        yield f'data: {error_data}\n\n'
     except Exception as e:
-        return False, [], f"执行爬虫时发生异常: {str(e)}"
+        error_data = json.dumps({"type": "error", "message": f"执行爬虫时发生异常: {str(e)}"}, ensure_ascii=False)
+        yield f'data: {error_data}\n\n'
 
