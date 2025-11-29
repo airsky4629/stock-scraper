@@ -35,15 +35,13 @@ RUN pip3 install --no-cache-dir -r /home/appuser/app/requirements.txt
 # 复制应用代码
 COPY --chown=appuser:appuser . .
 
-# 切换到appuser
-USER appuser
 
 # --- Stage 3: Cron & Entrypoint Setup ---
 # 复制本地的crontab配置文件到镜像中（已迁移到 config 目录）
 USER root
 COPY ./config/docker_crontab /home/appuser/app/mycron
 # 使用 root 用户为 appuser 安装 crontab
-RUN crontab -u appuser /home/appuser/app/mycron
+RUN crontab -u root /home/appuser/app/mycron
 
 # 拷贝入口脚本并赋予可执行权限
 COPY ./entrypoint.sh /home/appuser/app/entrypoint.sh
@@ -53,4 +51,6 @@ RUN chmod +x /home/appuser/app/entrypoint.sh
 EXPOSE 8000
 
 # 设置容器启动时执行入口脚本（内部启动 cron + server.py）
+# 注意：entrypoint.sh 必须以 root 用户运行（cron 需要 root 权限）
+USER root
 CMD ["/home/appuser/app/entrypoint.sh"]

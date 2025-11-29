@@ -102,13 +102,13 @@
       </div>
 
       <!-- 文本编辑模式 -->
-      <div id="text-view">
+      <div id="text-view" style="display: none;">
         <p style="margin-bottom: 8px;">直接编辑下方 crontab 文本，每一行代表一条定时任务。</p>
         <textarea name="cron_text" id="cron-textarea">{{ cron_text }}</textarea>
       </div>
 
       <!-- 可视化编辑模式 -->
-      <div id="visual-view">
+      <div id="visual-view" style="display: block;">
         <p style="margin-bottom: 8px;">可视化编辑定时任务的时间配置，命令部分不可编辑（固定为爬虫脚本）。</p>
         <div id="tasks-list"></div>
       </div>
@@ -131,6 +131,17 @@
       // 确保 tasksData 是数组
       if (!Array.isArray(tasksData)) {
         tasksData = [];
+      }
+      // 如果 tasksData 为空，初始化一个默认任务（在渲染时会自动处理，但这里提前初始化可以避免闪烁）
+      if (tasksData.length === 0) {
+        tasksData = [{
+          minute: '0',
+          hour: '8',
+          day: '*',
+          month: '*',
+          weekday: '*',
+          command: DEFAULT_COMMAND
+        }];
       }
 
       // 默认命令（固定，不可编辑）
@@ -291,8 +302,9 @@
         currentMode = 'text';
       }
 
-      function enterVisualMode() {
-        if (currentMode === 'visual') return;
+      function enterVisualMode(forceRender) {
+        // 如果已经是可视化模式且不强制渲染，则跳过
+        if (currentMode === 'visual' && !forceRender) return;
         
         // 从文本模式同步数据到可视化模式
         if (currentMode === 'text') {
@@ -560,8 +572,8 @@
         });
       }
 
-      // 初始化：默认进入可视化模式
-      enterVisualMode();
+      // 初始化：默认进入可视化模式（强制渲染）
+      enterVisualMode(true);
     })();
   </script>
 </body>
